@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Книжный магазин</title>
+
+    <!-- Vue.js 3 через CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Axios для HTTP запросов -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+    <!-- Наши стили -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+    <!-- Шапка сайта -->
+    <header class="header">
+        <div class="container">
+            <div class="header-content">
+                <h1 class="logo" @click="currentPage = 'home'">Bookstore</h1>
+
+                <nav class="nav">
+                    <a @click="scrollToCatalog" :class="{ active: currentPage === 'home' }">Каталог</a>
+                    <a @click="currentPage = 'about'" :class="{ active: currentPage === 'about' }">О нас</a>
+                    <a @click="currentPage = 'contacts'" :class="{ active: currentPage === 'contacts' }">Контакты</a>
+                    <a v-if="isAuthenticated" @click="currentPage = 'orders'" :class="{ active: currentPage === 'orders' }">Мои заказы</a>
+                </nav>
+
+                <div class="header-actions">
+                    <button v-if="isAuthenticated" @click="currentPage = 'cart'" class="cart-btn">
+                        Корзина <span v-if="cartCount > 0" class="badge">{{ cartCount }}</span>
+                    </button>
+                    <button v-if="!isAuthenticated" @click="showAuthModal = true" class="auth-btn">Войти</button>
+                    <button v-else @click="logout" class="auth-btn logout">Выйти</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Главная страница с Hero секцией -->
+    <div v-if="currentPage === 'home'">
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="hero-overlay"></div>
+            <div class="hero-content">
+                <p class="hero-subtitle">Ваш портал в мир историй.</p>
+                <h2 class="hero-title">Книги, которые заставят вас забыть о реальности.</h2>
+                <button @click="scrollToCatalog" class="hero-btn">Смотреть каталог</button>
+            </div>
+        </section>
+
+        <!-- Преимущества -->
+        <section class="features">
+            <div class="container">
+                <h2 class="section-title">Что мы предлагаем</h2>
+                <div class="features-grid">
+                    <div class="feature-card">
+                        <div class="feature-icon">👤</div>
+                        <h3>Без регистрации</h3>
+                        <p>Листайте страницы нашего каталога сколько душе угодно, без всяких там входов и паролей. Просто читайте и наслаждайтесь!</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">🔍</div>
+                        <h3>Умный поиск</h3>
+                        <p>Нашли книгу по названию, автору или даже ISBN? Мы вас поймём. И найдём то, что вы ищете, быстрее, чем вы скажете "ещё одну".</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">🎯</div>
+                        <h3>Фильтры и сортировка</h3>
+                        <p>Хотите книгу подешевле? Или новинку? А может, что-то от любимого автора? Наши фильтры и сортировка сделают всю грязную работу за вас.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">🛒</div>
+                        <h3>Корзина и заказ</h3>
+                        <p>Добавляйте книги в корзину, меняйте количество, оформляйте заказ. Мы позаботимся о доставке, чтобы вы могли скорее погрузиться в чтение.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Каталог книг -->
+        <section id="catalog" class="catalog">
+            <div class="container">
+                <h2 class="section-title">Книжный Бум!</h2>
+
+                <!-- Поиск и фильтры -->
+                <div class="catalog-controls">
+                    <input
+                            v-model="searchQuery"
+                            @input="searchBooks"
+                            type="text"
+                            placeholder="Найдите книгу по названию или автору..."
+                            class="search-input"
+                    >
+                    <label class="checkbox-label">
+                        <input
+                                v-model="inStockOnly"
+                                @change="loadBooks"
+                                type="checkbox"
+                        >
+                        Только в наличии
+                    </label>
+                </div>
+
+                <!-- Сетка книг -->
+                <div v-if="loading" class="loading">Загрузка книг...</div>
+                <div v-else-if="books.length === 0" class="no-books">Книги не найдены</div>
+                <div v-else class="books-grid">
+                    <div v-for="book in books" :key="book._id" class="book-card">
+                        <div class="book-image">
+                            <img :src="getBookImage(book)" :alt="book.title">
+                        </div>
+                        <div class="book-info">
+                            <p class="book-price">{{ book.price }} ₽</p>
+                            <h3 class="book-title">{{ book.title }}</h3>
+                            <p class="book-author">{{ book.author }}</p>
+                            <p class="book-description">{{ truncateText(book.description, 100) }}</p>
+                            <div class="book-actions">
+                                <button
+                                        v-if="!isAuthenticated"
+                                        @click="showAuthModal = true"
+                                        class="add-to-cart-btn"
+                                >
+                                    Купить
+                                </button>
+                                <button
+                                        v-else-if="!book.in_stock"
+                                        class="add-to-cart-btn disabled"
+                                        disabled
+                                >
+                                    Нет в наличии
+                                </button>
+                                <button
+                                        v-else
+                                        @click="addToCart(book._id)"
+                                        class="add-to-cart-btn"
+                                >
+                                    Купить
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Пагинация -->
+                <div v-if="totalPages > 1" class="pagination">
+                    <button
+                            @click="changePage(currentPageNum - 1)"
+                            :disabled="currentPageNum === 1"
+                            class="page-btn"
+                    >
+                        ←
+                    </button>
+                    <span class="page-info">Страница {{ currentPageNum }} из {{ totalPages }}</span>
+                    <button
+                            @click="changePage(currentPageNum + 1)"
+                            :disabled="currentPageNum === totalPages"
+                            class="page-btn"
+                    >
+                        →
+                    </button>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Страница "О нас" -->
+    <div v-if="currentPage === 'about'" class="about-page">
+        <div class="container">
+            <div class="about-hero">
+                <h1>О нашем магазине</h1>
+                <p class="about-subtitle">Более 10 лет мы дарим людям радость чтения</p>
+            </div>
+
+            <div class="about-content">
+                <div class="about-section">
+                    <div class="about-text">
+                        <h2>📚 Наша история</h2>
+                        <p>Книжный магазин <strong>Bookstore</strong> был основан в 2014 году группой энтузиастов, влюблённых в литературу. Мы начинали как небольшой магазинчик в центре города, а сегодня стали одним из крупнейших онлайн-магазинов книг в регионе.</p>
+                        <p>За эти годы мы помогли тысячам читателей найти свои любимые книги — от русской классики до современных бестселлеров, от детских сказок до научной литературы.</p>
+                    </div>
+                    <div class="about-image">
+                        <div class="about-image-placeholder">
+                            <span>📖</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="about-section reverse">
+                    <div class="about-text">
+                        <h2>🎯 Наша миссия</h2>
+                        <p>Мы верим, что книги способны изменить жизнь. Наша миссия — сделать литературу доступной каждому, предоставляя широкий выбор книг по доступным ценам с удобной доставкой.</p>
+                        <p>Каждая книга в нашем каталоге тщательно отобрана нашими экспертами. Мы работаем только с проверенными издательствами и гарантируем подлинность и качество каждого экземпляра.</p>
+                    </div>
+                    <div class="about-image">
+                        <div class="about-image-placeholder">
+                            <span>🎯</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="about-stats">
+                    <div class="stat-card">
+                        <div class="stat-number">10+</div>
+                        <div class="stat-label">лет на рынке</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">50 000+</div>
+                        <div class="stat-label">книг в каталоге</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">100 000+</div>
+                        <div class="stat-label">довольных клиентов</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">24/7</div>
+                        <div class="stat-label">поддержка клиентов</div>
+                    </div>
+                </div>
+
+                <div class="about-section">
+                    <div class="about-text full-width">
+                        <h2>💡 Почему выбирают нас?</h2>
+                        <div class="about-features">
+                            <div class="about-feature">
+                                <span class="feature-emoji">✅</span>
+                                <div>
+                                    <h4>Огромный выбор</h4>
+                                    <p>Более 50 000 наименований книг всех жанров и направлений</p>
+                                </div>
+                            </div>
+                            <div class="about-feature">
+                                <span class="feature-emoji">✅</span>
+                                <div>
+                                    <h4>Быстрая доставка</h4>
+                                    <p>Доставляем заказы по всей России в течение 1-5 дней</p>
+                                </div>
+                            </div>
+                            <div class="about-feature">
+                                <span class="feature-emoji">✅</span>
+                                <div>
+                                    <h4>Гарантия качества</h4>
+                                    <p>Только оригинальные издания от проверенных поставщиков</p>
+                                </div>
+                            </div>
+                            <div class="about-feature">
+                                <span class="feature-emoji">✅</span>
+                                <div>
+                                    <h4>Удобная оплата</h4>
+                                    <p>Оплата при получении</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="about-cta">
+                <h2>Готовы начать читать?</h2>
+                <p>Исследуйте наш каталог и найдите свою следующую любимую книгу!</p>
+                <button @click="currentPage = 'home'; $nextTick(() => scrollToCatalog())" class="hero-btn">Перейти к каталогу</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Страница "Контакты" -->
+    <div v-if="currentPage === 'contacts'" class="contacts-page">
+        <div class="container">
+            <h1>Контакты</h1>
+            <p class="contacts-subtitle">Мы всегда рады помочь вам!</p>
+
+            <div class="contacts-content">
+                <div class="contacts-info">
+                    <div class="contact-card">
+                        <div class="contact-icon">📍</div>
+                        <h3>Адрес</h3>
+                        <p>г. Томск, ул. Пушкина, д. 27з</p>
+                        <p>Остановка "Пушкина"</p>
+                    </div>
+
+                    <div class="contact-card">
+                        <div class="contact-icon">📞</div>
+                        <h3>Телефон</h3>
+                        <p>+7 (999) 888-77-66</p>
+                    </div>
+
+                    <div class="contact-card">
+                        <div class="contact-icon">✉️</div>
+                        <h3>Email</h3>
+                        <p>info@bookstore.ru</p>
+                        <p>support@bookstore.ru</p>
+                    </div>
+
+                    <div class="contact-card">
+                        <div class="contact-icon">🕐</div>
+                        <h3>Режим работы</h3>
+                        <p>Пн-Пт: 9:00 - 21:00</p>
+                        <p>Сб-Вс: 10:00 - 20:00</p>
+                    </div>
+                </div>
+
+                <div class="contacts-form-section">
+                    <h2>Напишите нам</h2>
+                    <p>Остались вопросы? Заполните форму, и мы свяжемся с вами в ближайшее время.</p>
+
+                    <form @submit.prevent="sendContactForm" class="contact-form">
+                        <div class="form-group">
+                            <label>Ваше имя</label>
+                            <input
+                                    v-model="contactForm.name"
+                                    type="text"
+                                    placeholder="Иван Иванов"
+                                    required
+                                    class="form-input"
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label>Email</label>
+                            <input
+                                    v-model="contactForm.email"
+                                    type="email"
+                                    placeholder="example@mail.ru"
+                                    required
+                                    class="form-input"
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label>Тема обращения</label>
+                            <select v-model="contactForm.subject" class="form-input" required>
+                                <option value="">Выберите тему</option>
+                                <option value="order">Вопрос по заказу</option>
+                                <option value="delivery">Доставка</option>
+                                <option value="return">Возврат товара</option>
+                                <option value="cooperation">Сотрудничество</option>
+                                <option value="other">Другое</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Сообщение</label>
+                            <textarea
+                                    v-model="contactForm.message"
+                                    placeholder="Опишите ваш вопрос..."
+                                    required
+                                    class="form-textarea"
+                                    rows="5"
+                            ></textarea>
+                        </div>
+
+                        <button type="submit" class="submit-btn">Отправить сообщение</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="contacts-map">
+                <h2>Как нас найти</h2>
+                <div class="map-placeholder">
+                    <div class="map-content">
+                        <span>🗺️</span>
+                        <p>Карта расположения магазина</p>
+                        <p class="map-address">г. Томск, ул. Пушкина, д. 27з</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Страница корзины -->
+    <div v-if="currentPage === 'cart' && isAuthenticated" class="cart-page">
+        <div class="container">
+            <h2>Корзина</h2>
+
+            <div v-if="cartItems.length === 0" class="empty-cart">
+                <p>Ваша корзина пуста</p>
+                <button @click="currentPage = 'home'" class="btn-primary">Перейти к покупкам</button>
+            </div>
+
+            <div v-else class="cart-content">
+                <div class="cart-items">
+                    <div v-for="item in cartItems" :key="item.book_id" class="cart-item">
+                        <div class="cart-item-info">
+                            <h3>{{ item.title }}</h3>
+                            <p>{{ item.author }}</p>
+                            <p class="item-price">{{ item.price }} ₽</p>
+                        </div>
+                        <div class="cart-item-controls">
+                            <input
+                                    type="number"
+                                    v-model.number="item.quantity"
+                                    @change="updateCartItem(item.book_id, item.quantity)"
+                                    min="1"
+                                    class="quantity-input"
+                            >
+                            <button @click="removeFromCart(item.book_id)" class="remove-btn">Удалить</button>
+                        </div>
+                        <div class="cart-item-total">
+                            {{ item.subtotal }} ₽
+                        </div>
+                    </div>
+                </div>
+
+                <div class="cart-summary">
+                    <h3>Итого: {{ cartTotal }} ₽</h3>
+                    <button @click="showOrderModal = true" class="checkout-btn">Оформить заказ</button>
+                    <button @click="clearCart" class="clear-cart-btn">Очистить корзину</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Страница заказов -->
+    <div v-if="currentPage === 'orders' && isAuthenticated" class="orders-page">
+        <div class="container">
+            <h2>Мои заказы</h2>
+
+            <div v-if="orders.length === 0" class="no-orders">
+                <p>У вас пока нет заказов</p>
+            </div>
+
+            <div v-else class="orders-list">
+                <div v-for="order in orders" :key="order._id" class="order-card">
+                    <div class="order-header">
+                        <span class="order-id">Заказ #{{ order._id.slice(-6) }}</span>
+                        <span class="order-date">{{ formatDate(order.created_at) }}</span>
+                        <span :class="'order-status status-' + order.status">{{ getStatusText(order.status) }}</span>
+                    </div>
+                    <div class="order-books">
+                        <div v-for="book in order.books" :key="book.book_id" class="order-book">
+                            <span>{{ book.title }} ({{ book.quantity }} шт.)</span>
+                            <span>{{ book.subtotal }} ₽</span>
+                        </div>
+                    </div>
+                    <div class="order-footer">
+                        <div class="order-info">
+                            <p>Адрес: {{ order.address }}</p>
+                            <p>Время доставки: {{ order.delivery_time }}</p>
+                        </div>
+                        <div class="order-total">
+                            <strong>Итого: {{ order.total_price }} ₽</strong>
+                        </div>
+                        <button
+                                v-if="order.status === 'pending'"
+                                @click="cancelOrder(order._id)"
+                                class="cancel-order-btn"
+                        >
+                            Отменить заказ
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно авторизации -->
+    <div v-if="showAuthModal" class="modal" @click.self="showAuthModal = false">
+        <div class="modal-content auth-modal">
+            <button @click="showAuthModal = false" class="close-btn">×</button>
+            <h2>{{ isLogin ? 'Вход' : 'Регистрация' }}</h2>
+
+            <form @submit.prevent="isLogin ? login() : register()">
+                <input
+                        v-if="!isLogin"
+                        v-model="authForm.username"
+                        type="text"
+                        placeholder="Имя пользователя"
+                        required
+                        class="form-input"
+                >
+                <input
+                        v-model="authForm.email"
+                        type="email"
+                        placeholder="Email"
+                        required
+                        class="form-input"
+                >
+                <input
+                        v-model="authForm.password"
+                        type="password"
+                        placeholder="Пароль"
+                        required
+                        class="form-input"
+                >
+
+                <button type="submit" class="submit-btn">
+                    {{ isLogin ? 'Войти' : 'Зарегистрироваться' }}
+                </button>
+            </form>
+
+            <p class="auth-switch">
+                {{ isLogin ? 'Нет аккаунта?' : 'Уже есть аккаунт?' }}
+                <a @click="isLogin = !isLogin">
+                    {{ isLogin ? 'Зарегистрироваться' : 'Войти' }}
+                </a>
+            </p>
+
+            <div v-if="authError" class="error-message">{{ authError }}</div>
+        </div>
+    </div>
+
+    <!-- Модальное окно оформления заказа -->
+    <div v-if="showOrderModal" class="modal" @click.self="showOrderModal = false">
+        <div class="modal-content order-modal">
+            <button @click="showOrderModal = false" class="close-btn">×</button>
+            <h2>Оформление заказа</h2>
+
+            <form @submit.prevent="createOrder">
+                <div class="form-group">
+                    <label>Адрес доставки:</label>
+                    <textarea
+                            v-model="orderForm.address"
+                            placeholder="Введите полный адрес доставки"
+                            required
+                            class="form-textarea"
+                    ></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Желаемое время доставки:</label>
+                    <input
+                            v-model="orderForm.delivery_time"
+                            type="text"
+                            placeholder="Например: Завтра с 14:00 до 18:00"
+                            required
+                            class="form-input"
+                    >
+                </div>
+
+                <div class="order-summary">
+                    <h3>Итого к оплате: {{ cartTotal }} ₽</h3>
+                    <p>Оплата при получении</p>
+                </div>
+
+                <button type="submit" class="submit-btn">Подтвердить заказ</button>
+            </form>
+
+            <div v-if="orderError" class="error-message">{{ orderError }}</div>
+        </div>
+    </div>
+
+    <!-- Уведомления -->
+    <div v-if="notification" class="notification" :class="notification.type">
+        {{ notification.message }}
+    </div>
+</div>
+
+<!-- Подключение JavaScript файлов -->
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
